@@ -1,11 +1,8 @@
-# Hetzner: copiar, crear .env desde .env.example (nunca subir .env), docker compose up -d
+# Piloto 001 Hetzner — implementado por Aladín (F6). NO desplegado aún.
+# Copiar a servidor, crear .env desde .env.example (nunca subir .env),
+# docker compose up -d --build. API solo en localhost: detrás de proxy
+# HTTPS (Caddy/Nginx) que termina TLS para el webhook de Meta.
 services:
-  api:
-    build: .
-    restart: unless-stopped
-    env_file: .env
-    ports: ["127.0.0.1:8000:8000"]  # detrás de proxy HTTPS (Caddy/Nginx)
-    volumes: ["apolo-data:/data"]
   db:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -15,4 +12,32 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?definir en .env}
     volumes: ["pg-data:/var/lib/postgresql/data"]
     ports: ["127.0.0.1:5432:5432"]
-volumes: {apolo-data: {}, pg-data: {}}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U apolo -d apolo"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://apolo:${POSTGRES_PASSWORD:?definir en .env}@db:5432/apolo
+    depends_on:
+      db:
+        condition: service_healthy
+    ports: ["127.0.0.1:8000:8000"]
+  worker:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://apolo:${POSTGRES_PASSWORD:?definir en .env}@db:5432/apolo
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_started
+    # entrypoint corre migraciones (idempotentes) y luego el worker.
+    command: ["python", "-m", "app.outbox_worker"]
+volumes: {pg-data: {}}
