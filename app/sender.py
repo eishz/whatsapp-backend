@@ -26,8 +26,9 @@ class FakeTransport:
 class CloudApiTransport:
     """Adaptador real; token solo por entorno, nunca en código ni logs."""
     def __init__(self, access_token, phone_number_id, timeout=15):
-        if not access_token or not phone_number_id:
-            raise ValueError("faltan credenciales de entorno")
+        # Seguro por defecto (Aladín): el id va en la URL, solo dígitos.
+        if not access_token or not str(phone_number_id).isdigit():
+            raise ValueError("faltan credenciales de entorno o phone_number_id inválido")
         self._token, self._phone, self._timeout = access_token, phone_number_id, timeout
     def send_text(self, recipient, body):
         payload = json.dumps({"messaging_product": "whatsapp", "to": recipient,
@@ -36,7 +37,8 @@ class CloudApiTransport:
             f"https://graph.facebook.com/v21.0/{self._phone}/messages", data=payload,
             headers={"Authorization": f"Bearer {self._token}", "Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=self._timeout) as r:
+            # Host fijo https de Meta e id solo dígitos (validado arriba): B310 no aplica.
+            with urllib.request.urlopen(req, timeout=self._timeout) as r:  # nosec B310
                 return json.loads(r.read())
         except urllib.error.HTTPError as e:
             raise (TransientError if e.code >= 500 else PermanentError)(f"HTTP {e.code}")
