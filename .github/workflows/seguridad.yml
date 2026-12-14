@@ -1,0 +1,23 @@
+# Escaneo automatizado de seguridad — implementado por Aladín (14/12/26)
+name: Seguridad
+on: [push, pull_request]
+jobs:
+  escaneo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar escáneres
+        run: pip install bandit pip-audit
+      - name: Bandit
+        run: bandit -r app -ll
+      - name: pip-audit
+        run: pip-audit -r requirements.txt
+      - name: Secretos hardcodeados
+        run: |
+          if grep -rnE "(api_key|secret|token|password)\s*=\s*['\"][^'\"]{8,}" app/; then
+            echo "Posible secreto en código" && exit 1
+          fi
+          echo "Sin secretos hardcodeados detectados"
